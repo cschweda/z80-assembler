@@ -1,3 +1,29 @@
+/**
+ * @fileoverview Example Programs - 27 comprehensive Z80 assembly examples
+ * 
+ * Collection of example programs that serve as both:
+ * - Functional test suite (automated validation)
+ * - Learning resources (practical examples)
+ * 
+ * Each example includes:
+ * - Source code with comments
+ * - Expected bytecode output
+ * - Expected symbol table
+ * 
+ * @module examples/programs
+ */
+
+/**
+ * Array of example Z80 assembly programs
+ * 
+ * @type {Array<Object>}
+ * @property {string} id - Unique identifier
+ * @property {string} name - Display name
+ * @property {string} description - Brief description
+ * @property {string} source - Z80 assembly source code
+ * @property {Array<number>} [expectedBytes] - Expected bytecode output
+ * @property {Object.<string, number>} [expectedSymbols] - Expected symbol addresses
+ */
 export const EXAMPLE_PROGRAMS = [
   {
     id: 'minimal',

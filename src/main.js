@@ -42,9 +42,12 @@ const symbolTable = document.getElementById('symbol-table');       // Symbol tab
 const errorsDisplay = document.getElementById('errors');           // Error messages
 const warningsDisplay = document.getElementById('warnings');       // Warning messages
 const assembleBtn = document.getElementById('assemble-btn');       // Assemble button
+const exportBtn = document.getElementById('export-btn');            // Export button
 const exampleSelect = document.getElementById('example-select');   // Example dropdown
 const statusDisplay = document.getElementById('status');           // Status bar
 const charCounter = document.getElementById('char-counter');       // Character counter
+const lineNumbers = document.getElementById('line-numbers');       // Line numbers display
+const errorsContainer = document.getElementById('errors-container'); // Errors container for clickable errors
 
 // Character limit for source code (8000 chars - enough for complex programs)
 const MAX_SOURCE_LENGTH = 8000;
@@ -95,21 +98,30 @@ function assemble() {
     symbolTable.textContent = formatSymbolTable(result.symbolTable);
     
     // Errors (should be none)
-    errorsDisplay.textContent = formatErrors(result.errors);
+    displayErrors(result.errors);
     
     // Warnings
     warningsDisplay.textContent = formatWarnings(result.warnings);
+    
+    // Store result for export
+    window.lastAssemblyResult = result;
   } else {
     updateStatus(`Assembly failed: ${result.errors.length} error(s)`, 'error');
     
-    // Show errors
-    errorsDisplay.textContent = formatErrors(result.errors);
+    // Show errors with clickable links
+    displayErrors(result.errors);
     warningsDisplay.textContent = formatWarnings(result.warnings);
     
     // Clear outputs
     outputDump.textContent = 'Assembly failed. See errors below.';
     symbolTable.textContent = 'No symbols (assembly failed)';
+    
+    // Clear export result
+    window.lastAssemblyResult = null;
   }
+  
+  // Update line numbers highlighting for errors
+  updateLineNumberErrors(result.errors);
 }
 
 /**
@@ -244,7 +256,241 @@ sourceEditor.addEventListener('paste', (e) => {
   }
 });
 
+/**
+ * Updates line numbers display
+ * 
+ * Generates line numbers based on current source code line count
+ * and highlights error lines.
+ * 
+ * @private
+ */
+function updateLineNumbers() {
+  const lines = sourceEditor.value.split('\n').length;
+  const scrollTop = sourceEditor.scrollTop;
+  
+  let html = '';
+  for (let i = 1; i <= lines; i++) {
+    html += `<div class="line-number" data-line="${i}">${i}</div>`;
+  }
+  lineNumbers.innerHTML = html;
+  lineNumbers.scrollTop = scrollTop;
+}
+
+/**
+ * Updates line number highlighting for errors
+ * 
+ * @private
+ * @param {Array<Object>} errors - Array of error objects with line numbers
+ */
+function updateLineNumberErrors(errors) {
+  // Clear previous error highlights
+  lineNumbers.querySelectorAll('.error-line').forEach(el => {
+    el.classList.remove('error-line');
+  });
+  
+  // Highlight error lines
+  errors.forEach(error => {
+    const lineNum = error.line || 1;
+    const lineEl = lineNumbers.querySelector(`[data-line="${lineNum}"]`);
+    if (lineEl) {
+      lineEl.classList.add('error-line');
+    }
+  });
+}
+
+/**
+ * Displays errors with clickable line navigation
+ * 
+ * @private
+ * @param {Array<Object>} errors - Array of error objects
+ */
+function displayErrors(errors) {
+  if (errors.length === 0) {
+    errorsDisplay.textContent = 'No errors.';
+    return;
+  }
+  
+  // Create clickable error lines
+  const errorHtml = errors.map((error, index) => {
+    const line = error.line || 1;
+    const col = error.column || 1;
+    const message = error.message || 'Unknown error';
+    return `<div class="error-line" data-error-line="${line}" data-error-col="${col}" data-error-index="${index}">Line ${line}, Col ${col}: ${escapeHtml(message)}</div>`;
+  }).join('\n');
+  
+  errorsDisplay.innerHTML = errorHtml;
+  
+  // Add click handlers
+  errorsDisplay.querySelectorAll('.error-line').forEach(el => {
+    el.addEventListener('click', () => {
+      const line = parseInt(el.dataset.errorLine);
+      jumpToLine(line);
+    });
+  });
+}
+
+/**
+ * Jumps to a specific line in the editor
+ * 
+ * @private
+ * @param {number} line - Line number to jump to (1-based)
+ */
+function jumpToLine(line) {
+  const lines = sourceEditor.value.split('\n');
+  if (line < 1 || line > lines.length) return;
+  
+  // Calculate position
+  let pos = 0;
+  for (let i = 0; i < line - 1; i++) {
+    pos += lines[i].length + 1; // +1 for newline
+  }
+  
+  // Set cursor position
+  sourceEditor.focus();
+  sourceEditor.setSelectionRange(pos, pos);
+  
+  // Scroll into view
+  sourceEditor.scrollTop = sourceEditor.scrollHeight * (line - 1) / lines.length;
+  
+  // Highlight briefly
+  const lineEl = lineNumbers.querySelector(`[data-line="${line}"]`);
+  if (lineEl) {
+    lineEl.style.backgroundColor = 'rgba(255, 51, 51, 0.4)';
+    setTimeout(() => {
+      lineEl.style.backgroundColor = '';
+    }, 1000);
+  }
+}
+
+/**
+ * Escapes HTML to prevent XSS
+ * 
+ * @private
+ * @param {string} text - Text to escape
+ * @returns {string} Escaped HTML
+ */
+function escapeHtml(text) {
+  const div = document.createElement('div');
+  div.textContent = text;
+  return div.innerHTML;
+}
+
+/**
+ * Exports bytecode in various formats
+ * 
+ * @private
+ */
+function exportBytecode() {
+  const result = window.lastAssemblyResult;
+  if (!result || !result.success || result.bytes.length === 0) {
+    updateStatus('No bytecode to export. Assemble first.', 'error');
+    return;
+  }
+  
+  // Create export menu
+  const format = prompt('Export format:\n1. Binary (.bin)\n2. Hex dump (.hex)\n3. Intel HEX (.ihex)\n\nEnter 1, 2, or 3:');
+  
+  if (!format) return;
+  
+  let blob;
+  let filename;
+  let mimeType;
+  
+  switch (format.trim()) {
+    case '1':
+      // Binary
+      blob = new Blob([result.bytes], { type: 'application/octet-stream' });
+      filename = 'output.bin';
+      mimeType = 'application/octet-stream';
+      break;
+      
+    case '2':
+      // Hex dump
+      const hexDump = formatMemoryDump(result.bytes, result.startAddress);
+      blob = new Blob([hexDump], { type: 'text/plain' });
+      filename = 'output.hex';
+      mimeType = 'text/plain';
+      break;
+      
+    case '3':
+      // Intel HEX
+      const intelHex = generateIntelHex(result.bytes, result.startAddress);
+      blob = new Blob([intelHex], { type: 'text/plain' });
+      filename = 'output.ihex';
+      mimeType = 'text/plain';
+      break;
+      
+    default:
+      updateStatus('Invalid format. Use 1, 2, or 3.', 'error');
+      return;
+  }
+  
+  // Download
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  
+  updateStatus(`Exported ${result.bytes.length} bytes as ${filename}`, 'success');
+}
+
+/**
+ * Generates Intel HEX format
+ * 
+ * @private
+ * @param {Uint8Array} bytes - Bytecode array
+ * @param {number} startAddress - Starting address
+ * @returns {string} Intel HEX formatted string
+ */
+function generateIntelHex(bytes, startAddress) {
+  let hex = '';
+  const recordSize = 16;
+  
+  for (let i = 0; i < bytes.length; i += recordSize) {
+    const recordBytes = bytes.slice(i, Math.min(i + recordSize, bytes.length));
+    const address = startAddress + i;
+    const count = recordBytes.length;
+    
+    // Calculate checksum
+    let checksum = count + (address & 0xFF) + ((address >> 8) & 0xFF);
+    let record = `:${count.toString(16).padStart(2, '0').toUpperCase()}${(address & 0xFFFF).toString(16).padStart(4, '0').toUpperCase()}00`;
+    
+    for (const byte of recordBytes) {
+      const hexByte = byte.toString(16).padStart(2, '0').toUpperCase();
+      record += hexByte;
+      checksum += byte;
+    }
+    
+    checksum = (~checksum + 1) & 0xFF;
+    record += checksum.toString(16).padStart(2, '0').toUpperCase() + '\n';
+    hex += record;
+  }
+  
+  // End of file record
+  hex += ':00000001FF\n';
+  
+  return hex;
+}
+
+// Wire up export button
+exportBtn.addEventListener('click', exportBytecode);
+
+// Update line numbers on input and scroll
+sourceEditor.addEventListener('input', () => {
+  updateLineNumbers();
+  updateCharCounter();
+});
+
+sourceEditor.addEventListener('scroll', () => {
+  lineNumbers.scrollTop = sourceEditor.scrollTop;
+});
+
 // Set initial status message and character counter
 updateStatus('Ready', 'info');
 updateCharCounter();
+updateLineNumbers();
 

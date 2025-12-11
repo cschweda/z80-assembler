@@ -1,14 +1,33 @@
+/**
+ * @fileoverview Opcodes - Z80 instruction encoding tables and functions
+ * 
+ * Provides encoding functions for all Z80 instructions, mapping instruction
+ * patterns (mnemonic + operands) to machine code bytecode.
+ * 
+ * Features:
+ * - Simple instruction opcode table
+ * - Complex instruction encoding functions (LD, JP, JR, etc.)
+ * - CB-prefixed instruction support (BIT, SET, RES, rotates)
+ * - Relative jump offset calculation
+ * - Condition code encoding
+ * 
+ * @module opcodes
+ * @requires ./constants
+ */
+
 import { REG8, REG16, STACK_REG, CONDITIONS } from './constants.js';
 
 /**
- * Instruction definitions
+ * Simple single-byte instruction definitions
  * 
- * Each entry maps a pattern to encoding info:
- * - opcode: base opcode byte(s)
- * - prefix: optional prefix byte (0xCB, 0xDD, 0xED, 0xFD)
- * - operands: array describing expected operands
- * - size: total bytes including operands
- * - cycles: T-states (can be array for conditional instructions)
+ * Maps instruction mnemonics to their opcode bytes and metadata.
+ * These are instructions with no operands or fixed encoding.
+ * 
+ * @type {Object.<string, Object>}
+ * @property {number} opcode - Opcode byte value
+ * @property {number} [prefix] - Optional prefix byte (CB, ED, etc.)
+ * @property {number} size - Total instruction size in bytes
+ * @property {number|Array<number>} cycles - T-state cycles (array for conditional)
  */
 
 // Simple single-byte instructions
@@ -40,7 +59,26 @@ export const SIMPLE_INSTRUCTIONS = {
 };
 
 /**
- * LD instruction patterns - these are complex and need special handling
+ * Encodes LD (load) instruction
+ * 
+ * LD is the most complex Z80 instruction with many addressing modes:
+ * - LD r, r' - Register to register
+ * - LD r, n - Immediate to register
+ * - LD r, (HL) - Indirect to register
+ * - LD (HL), r - Register to indirect
+ * - LD (HL), n - Immediate to indirect
+ * - LD A, (BC)/(DE)/(nn) - Extended addressing
+ * - LD dd, nn - 16-bit immediate load
+ * - LD SP, HL - Stack pointer load
+ * - LD (nn), HL / LD HL, (nn) - Extended 16-bit
+ * 
+ * @param {Array} operands - Array of two operands [destination, source]
+ * @returns {Object} Encoding result with bytes array and size
+ * @throws {Error} If LD pattern is unsupported
+ * 
+ * @example
+ * encodeLD(['A', 5]); // Returns: { bytes: [0x3E, 0x05], size: 2 }
+ * encodeLD(['HL', '(BC)']); // Returns: { bytes: [0x0A], size: 1 }
  */
 export function encodeLD(operands) {
   const [dest, src] = operands;
@@ -179,7 +217,16 @@ export function encodeLD(operands) {
 }
 
 /**
- * JP instruction patterns
+ * Encodes JP (jump) instruction
+ * 
+ * Supports:
+ * - JP nn - Unconditional absolute jump
+ * - JP cc, nn - Conditional absolute jump
+ * - JP (HL) - Indirect jump
+ * 
+ * @param {Array} operands - Array of operands (target address, optional condition)
+ * @returns {Object} Encoding result with bytes array, size, and cycles
+ * @throws {Error} If JP pattern is unsupported
  */
 export function encodeJP(operands) {
   if (operands.length === 1) {
@@ -216,7 +263,19 @@ export function encodeJP(operands) {
 }
 
 /**
- * JR instruction patterns (relative jumps)
+ * Encodes JR (jump relative) instruction
+ * 
+ * Relative jumps use signed 8-bit offsets from instruction end.
+ * Supports:
+ * - JR e - Unconditional relative jump
+ * - JR cc, e - Conditional relative jump
+ * 
+ * Offset is calculated as: target - (instruction_address + 2)
+ * Must be in range -128 to +127.
+ * 
+ * @param {Array} operands - Array of operands (offset, optional condition)
+ * @returns {Object} Encoding result with bytes array, size, and cycles
+ * @throws {Error} If JR pattern is unsupported
  */
 export function encodeJR(operands) {
   if (operands.length === 1) {
@@ -255,7 +314,14 @@ export function encodeJR(operands) {
 }
 
 /**
- * DJNZ instruction
+ * Encodes DJNZ (decrement B and jump if not zero) instruction
+ * 
+ * Relative jump instruction that decrements B register and jumps
+ * if result is non-zero. Offset is calculated relative to instruction end.
+ * 
+ * @param {number} offset - Signed 8-bit offset (-128 to +127)
+ * @returns {Object} Encoding result with bytes array, size, and cycles
+ * @throws {Error} If offset is invalid
  */
 export function encodeDJNZ(offset) {
   if (typeof offset === 'number') {

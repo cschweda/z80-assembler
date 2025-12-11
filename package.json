@@ -9,7 +9,9 @@
         "dev": "vite",
         "build": "vite build",
         "preview": "vite preview",
-        "test": "node src/tests/test-suite.js"
+        "test": "node src/tests/test-suite.js",
+        "test:edge": "node src/tests/edge-cases.js",
+        "verify": "node verify-tests.js"
     },
     "devDependencies": {
         "vite": "^5.0.0"

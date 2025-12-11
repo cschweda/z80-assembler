@@ -17,13 +17,17 @@
                 <option value="">Select an example program...</option>
             </select>
             <button id="assemble-btn">Assemble</button>
+            <button id="export-btn" title="Export bytecode">Export</button>
             <div id="status" class="status status-info">Status: Ready</div>
         </div>
 
         <div class="main-content">
             <div class="panel source-panel">
                 <h2>Source Code <span id="char-counter" class="char-counter"></span></h2>
-                <textarea id="source-editor" placeholder="Enter Z80 assembly source code here..." maxlength="8000"></textarea>
+                <div class="editor-wrapper">
+                    <div class="line-numbers" id="line-numbers"></div>
+                    <textarea id="source-editor" placeholder="Enter Z80 assembly source code here..." maxlength="8000" spellcheck="false"></textarea>
+                </div>
             </div>
 
             <div class="panel output-panel">
@@ -42,7 +46,9 @@
                 <h2>Errors / Warnings</h2>
                 <div class="errors-section">
                     <h3>Errors</h3>
-                    <pre id="errors">No errors.</pre>
+                    <div id="errors-container">
+                        <pre id="errors">No errors.</pre>
+                    </div>
                 </div>
                 <div class="warnings-section">
                     <h3>Warnings</h3>

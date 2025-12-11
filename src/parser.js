@@ -1,22 +1,94 @@
+/**
+ * @fileoverview Parser - Two-pass parser for Z80 assembly source code
+ * 
+ * The parser performs syntactic analysis of tokenized assembly code, building
+ * a symbol table and generating an intermediate representation of instructions.
+ * 
+ * Two-Pass Design:
+ * - Pass 1: Builds symbol table, calculates instruction sizes, tracks addresses
+ * - Pass 2: Generates instruction objects with operands, resolves forward references
+ * 
+ * Features:
+ * - Forward reference resolution
+ * - Label-before-directive syntax support
+ * - Deferred operand resolution for indirect addressing
+ * - Current address ($) tracking
+ * - Expression evaluation integration
+ * 
+ * @module parser
+ * @requires ./constants
+ * @requires ./evaluator
+ */
+
 import { TOKEN, MEMORY, CONDITIONS, REG8, REG16 } from './constants.js';
 import { ExpressionEvaluator } from './evaluator.js';
 
+/**
+ * Parser class - Two-pass parser for Z80 assembly
+ * 
+ * Converts tokens into instruction objects and builds symbol tables.
+ * Handles forward references, label definitions, and address calculation.
+ * 
+ * @class
+ * @example
+ * const parser = new Parser(tokens);
+ * const result = parser.parse();
+ * // Returns: { instructions, symbolTable, errors, warnings, startAddress }
+ */
 export class Parser {
+  /**
+   * Creates a new Parser instance
+   * 
+   * @param {Array<Object>} tokens - Array of tokens from lexer
+   */
   constructor(tokens) {
-    this.tokens = tokens.filter(t => t.type !== TOKEN.COMMENT); // strip comments
+    /** @type {Array<Object>} Tokens with comments filtered out */
+    this.tokens = tokens.filter(t => t.type !== TOKEN.COMMENT);
+    
+    /** @type {number} Current position in token stream */
     this.pos = 0;
+    
+    /** @type {Array<Object>} Array of error objects */
     this.errors = [];
+    
+    /** @type {Array<Object>} Array of warning objects */
     this.warnings = [];
+    
+    /** @type {Object.<string, Object>} Symbol table mapping names to addresses */
     this.symbolTable = {};
+    
+    /** @type {number} Current program counter address */
     this.currentAddress = MEMORY.DEFAULT_ORG;
-    this.instructions = []; // intermediate representation
-    this.pass = 1; // Track which pass we're in
+    
+    /** @type {Array<Object>} Intermediate representation of instructions */
+    this.instructions = [];
+    
+    /** @type {number} Current pass number (1 or 2) */
+    this.pass = 1;
   }
 
   /**
-   * Two-pass assembly
-   * Pass 1: Collect labels and calculate addresses
-   * Pass 2: Resolve forward references and generate code
+   * Two-pass assembly process
+   * 
+   * Performs complete parsing in two passes:
+   * - Pass 1: Collects labels, calculates instruction sizes, builds symbol table
+   * - Pass 2: Generates instruction objects with resolved operands
+   * 
+   * This design allows forward references (labels used before definition)
+   * to be correctly resolved.
+   * 
+   * @returns {Object} Parse result with:
+   *   - instructions: Array of instruction/data objects
+   *   - symbolTable: Complete symbol table with all labels
+   *   - errors: Array of error objects
+   *   - warnings: Array of warning objects
+   *   - startAddress: Starting address of program
+   * 
+   * @example
+   * const result = parser.parse();
+   * if (result.errors.length === 0) {
+   *   console.log('Parsed', result.instructions.length, 'instructions');
+   * }
    */
   parse() {
     // Pass 1
@@ -58,6 +130,19 @@ export class Parser {
     };
   }
 
+  /**
+   * Parses a single line in Pass 1
+   * 
+   * Pass 1 focuses on:
+   * - Collecting label definitions
+   * - Calculating instruction sizes
+   * - Building symbol table
+   * - Tracking current address
+   * 
+   * Does not generate instruction objects, only calculates sizes.
+   * 
+   * @private
+   */
   parseLinePass1() {
     // Skip newlines
     while (this.check(TOKEN.NEWLINE)) {
@@ -111,6 +196,18 @@ export class Parser {
     this.skipToNewline();
   }
 
+  /**
+   * Parses a single line in Pass 2
+   * 
+   * Pass 2 focuses on:
+   * - Generating instruction objects with operands
+   * - Resolving label references
+   * - Creating data directives (.DB, .DW, .DS)
+   * 
+   * Uses symbol table from Pass 1 to resolve all references.
+   * 
+   * @private
+   */
   parseLinePass2() {
     // Skip newlines
     while (this.check(TOKEN.NEWLINE)) {
@@ -876,6 +973,17 @@ export class Parser {
     return 1;
   }
 
+  /**
+   * Defines a symbol in the symbol table
+   * 
+   * Adds or updates a symbol entry. Generates warning if symbol
+   * is redefined (except for DEFL which allows redefinition).
+   * 
+   * @private
+   * @param {string} name - Symbol name
+   * @param {number} address - Symbol address or value
+   * @param {string} [type='LABEL'] - Symbol type ('LABEL', 'EQU', 'DEFL')
+   */
   defineSymbol(name, address, type = 'LABEL') {
     if (this.symbolTable[name] && type !== 'DEFL') {
       this.warnings.push({
@@ -886,6 +994,14 @@ export class Parser {
     this.symbolTable[name] = { address, type };
   }
 
+  /**
+   * Consumes a token of expected type, throwing error if mismatch
+   * 
+   * @private
+   * @param {string} expectedType - Expected token type
+   * @returns {Object} The consumed token
+   * @throws {Error} If current token doesn't match expected type
+   */
   consume(expectedType) {
     if (this.check(expectedType)) {
       return this.advance();
@@ -893,6 +1009,14 @@ export class Parser {
     throw new Error(`Expected ${expectedType}, got ${this.peek()?.type}`);
   }
 
+  /**
+   * Synchronizes parser after error
+   * 
+   * Skips to next line to recover from parsing errors.
+   * Used for error recovery to continue parsing after failures.
+   * 
+   * @private
+   */
   synchronize() {
     // Skip to next line
     while (!this.isAtEnd() && !this.check(TOKEN.NEWLINE)) {
@@ -912,11 +1036,54 @@ export class Parser {
     }
   }
 
+  /**
+   * Peeks at current token without advancing
+   * 
+   * @private
+   * @returns {Object|undefined} Current token or undefined
+   */
   peek() { return this.tokens[this.pos]; }
+  
+  /**
+   * Advances to next token and returns current one
+   * 
+   * @private
+   * @returns {Object} Token at current position
+   */
   advance() { return this.tokens[this.pos++]; }
+  
+  /**
+   * Checks if parser has reached end of tokens
+   * 
+   * @private
+   * @returns {boolean} True if at end or EOF token
+   */
   isAtEnd() { return this.pos >= this.tokens.length || this.peek()?.type === TOKEN.EOF; }
+  
+  /**
+   * Checks if current token matches type
+   * 
+   * @private
+   * @param {string} type - Token type to check
+   * @returns {boolean} True if current token matches type
+   */
   check(type) { return this.peek()?.type === type; }
+  
+  /**
+   * Checks if next token matches type
+   * 
+   * @private
+   * @param {string} type - Token type to check
+   * @returns {boolean} True if next token matches type
+   */
   checkNext(type) { return this.tokens[this.pos + 1]?.type === type; }
+  
+  /**
+   * Gets current line number for error reporting
+   * 
+   * @private
+   * @returns {number} Current line number (1-based)
+   */
   currentLine() { return this.peek()?.line ?? this.tokens[this.pos - 1]?.line ?? 1; }
 }
 
